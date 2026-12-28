@@ -16,7 +16,6 @@ final class ResultsPane extends VBox {
     private final VBox rows = new VBox();
     private final List<Button> tabs = new ArrayList<>();
     private int active;
-
     ResultsPane(AppController controller) {
         this.controller = controller;
         getStyleClass().add("card");
@@ -79,7 +78,6 @@ final class ResultsPane extends VBox {
                             + "      " + String.join("  →  ", p.nodeIds()) + String.format(Locale.ROOT, "      %.2f km", p.lengthKm())
                             + "      +" + formatMw(p.demandKw()), controller.effect(p));
                 }
-                for (String tip : controller.advice()) row("Advisory", tip, "Hypothetical");
                 if (!r.recoveryRequested()) empty("Choose Recover to preview feasible routes.");
                 else if (r.plan().isEmpty()) empty(r.affected().isEmpty() ? "No areas need recovery." : "No feasible routes. See Unrestorable for details.");
                 else if (!r.unrestorable().isEmpty()) {
@@ -88,7 +86,6 @@ final class ResultsPane extends VBox {
             }
             case 4 -> {
                 for (var u : r.unrestorable()) row(u.consumerId(), u.reason().toString().replace('_', ' '), u.detail());
-                for (String tip : controller.advice()) row("Advisory", tip, "Hypothetical");
                 if (r.unrestorable().isEmpty()) empty(r.recoveryRequested() ? "No blocked areas." : "Run Recover to check each affected area.");
             }
             case 5 -> {

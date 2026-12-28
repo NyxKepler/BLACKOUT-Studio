@@ -11,23 +11,54 @@ import javafx.scene.shape.StrokeLineCap;
 import javafx.scene.text.*;
 import java.util.*;
 import java.util.function.Consumer;
-import static et.edu.aau.blackout.ui.Theme.*;
+
 
 /** Resizable circuit drawing with node-first hit testing in display pixels. */
 final class GridCanvas extends Region {
     private final Canvas canvas = new Canvas();
     private PowerGrid grid;
-    private boolean dark;
+    private Theme colors = Theme.LIGHT;
+    private boolean overview;
+
+    static GridCanvas overview(PowerGrid grid, AnalysisResult result, boolean night) {
+        var view = new GridCanvas(grid, id -> {});
+        view.setId("schematic");
+        view.overview = true;
+        view.animate = false;
+        view.setMouseTransparent(true);
+        view.setPrefSize(620, 244);
+        view.setMaxHeight(244);
+        view.configure(grid, night, List.of());
+        view.show(result, null);
+        return view;
+    }
     private final Map<String, Double> heat = new HashMap<>();
     private final javafx.scene.control.Tooltip tip = new javafx.scene.control.Tooltip();
 
     void configure(PowerGrid topology, boolean night, List<et.edu.aau.blackout.simulation.ContingencyAnalyzer.Impact> impacts) {
         grid = topology;
-        dark = night;
+        colors = night ? Theme.DARK : Theme.LIGHT;
         heat.clear();
         long max = impacts.stream().mapToLong(i -> i.weightedKw()).max().orElse(0);
         if (max > 0) for (var i : impacts) heat.put(i.id(), (double) i.weightedKw() / max);
     }
+    Consumer<String> switchTie;
+    boolean animate=true;
+    private double zoom=1,panX,panY,anchorX,anchorY;
+    void zoom(double factor){
+        zoom=factor==0?1:Math.clamp(zoom*factor,.75,3.5);
+        if(factor==0){panX=0;panY=0;}
+        paint();
+    }
+    private Point2D model(double x,double y){
+        return new Point2D((x-getWidth()/2-panX)/zoom+getWidth()/2,(y-getHeight()/2-panY)/zoom+getHeight()/2);
+    }
+    private double phase;
+    private Set<String> trace=Set.of();
+    private String hovered;
+    private AnalysisResult preview;
+    void preview(AnalysisResult plan){preview=plan;}
+    void pulse(double time){phase=time; if(animate&&isVisible()&&getScene()!=null)paint();}
     private AnalysisResult result;
     private String selected;
     private double sx, sy, radius;
@@ -35,12 +66,26 @@ final class GridCanvas extends Region {
     GridCanvas(PowerGrid grid, Consumer<String> onSelect) {
         this.grid = grid;
         getChildren().add(canvas);
-        setMinSize(650, 265);
+        setMinSize(300, 204);
         setPrefSize(1000, 440);
         tip.setShowDelay(javafx.util.Duration.millis(250));
         javafx.scene.control.Tooltip.install(canvas, tip);
+        canvas.setOnScroll(e->{zoom(e.getDeltaY()>0?1.1:.91);e.consume();});
+        canvas.setOnMousePressed(e->{anchorX=e.getX();anchorY=e.getY();});
+        canvas.setOnMouseDragged(e->{
+            if(e.isSecondaryButtonDown()||e.isMiddleButtonDown()){
+                panX+=e.getX()-anchorX;panY+=e.getY()-anchorY;
+                anchorX=e.getX();anchorY=e.getY();paint();e.consume();
+            }
+        });
         canvas.setOnMouseMoved(e -> {
             String id = hit(e.getX(), e.getY());
+            if(!Objects.equals(id,hovered)){
+                hovered=id;
+                trace=id!=null&&result.affected().contains(id)?
+                        et.edu.aau.blackout.simulation.Dynamics.faultPath(grid,result.basedOn(),id):Set.of();
+                paint();
+            }
             canvas.setCursor(id == null ? javafx.scene.Cursor.DEFAULT : javafx.scene.Cursor.HAND);
             if (id == null) {
                 tip.hide();
@@ -54,10 +99,17 @@ final class GridCanvas extends Region {
                         Units.formatMw(result.allocation().load(id)) + " / " + Units.formatMw(line.capacityKw()));
             }
         });
-        canvas.setOnMouseClicked(e -> onSelect.accept(hit(e.getX(), e.getY())));
+        canvas.setOnMouseExited(e->{hovered=null;trace=Set.of();paint();});
+        canvas.setOnMouseClicked(e -> {
+            if(!e.isStillSincePress()||e.getButton()!=javafx.scene.input.MouseButton.PRIMARY)return;
+            String id=hit(e.getX(), e.getY());onSelect.accept(id);
+            if(id!=null && switchTie!=null && grid.lines().containsKey(id)&&!grid.line(id).initiallyClosed())
+                switchTie.accept(id);
+        });
     }
 
     void show(AnalysisResult analysis, String selection) {
+        if(result!=analysis){trace=Set.of();hovered=null;}
         result = analysis;
         selected = selection;
         paint();
@@ -72,22 +124,42 @@ final class GridCanvas extends Region {
         paint();
     }
 
-    private Point2D point(String id) {
+    Point2D point(String id) {
         var node = grid.node(id);
-        return new Point2D(Math.clamp(node.x() * sx, 42, getWidth() - 42),
+        if (overview) return new Point2D(Math.round(24 + node.x() * (getWidth() - 48) / 1100),
+                Math.round(26 + (node.y() - 80) * (getHeight() - 67) / 420));
+        return new Point2D(Math.clamp(node.x() * sx, Math.min(42,getWidth()*.045), getWidth()-Math.min(42,getWidth()*.045)),
                 Math.clamp((node.y() - 28) * sy + 8, 27, getHeight() - 60));
     }
 
+        Point2D coordinates(double x,double y){
+        var location=model(x,y);x=location.getX();y=location.getY();
+        return new Point2D(Math.clamp(x/sx,60,1040),Math.clamp((y-8)/sy+28,80,500));
+    }
+
+    private double nodeWidth(boolean area) {
+        return area ? Math.clamp(64 * sx, 35, 50) : Math.clamp(158 * sx, 95, 124);
+    }
+
+    private double nodeScale() {
+        return Math.clamp(getWidth() / 535, .5, 1);
+    }
+
     String hit(double x, double y) {
-        var p = new Point2D(x, y);
-        for (String id : grid.nodes().keySet()) if (point(id).distance(p) <= radius + 7) return id;
+        var p = model(x,y);
+        for(String id:grid.nodes().keySet()){
+            var d=point(id).subtract(p);boolean small=grid.node(id) instanceof ConsumerArea;
+            double scale=nodeScale();
+            double w=nodeWidth(small);
+            if(Math.abs(d.getX())<=w*scale/2+1 && Math.abs(d.getY())<=(small?28:22)*scale)return id;
+        }
         double best = 7;
         String found = null;
         for (var edge : grid.lines().values()) {
             var a = point(edge.from());
-            var d = point(edge.to()).subtract(a);
-            double t = d.dotProduct(d) == 0 ? 0 : Math.clamp(p.subtract(a).dotProduct(d) / d.dotProduct(d), 0, 1);
-            double distance = p.distance(a.add(d.multiply(t)));
+            var b = point(edge.to());
+            double distance = 100000;
+            for(int i=0;i<=60;i++) distance=Math.min(distance,p.distance(along(a,b,i/60.0)));
             if (distance < best) {
                 best = distance;
                 found = edge.id();
@@ -96,14 +168,27 @@ final class GridCanvas extends Region {
         return found;
     }
 
+    static Point2D along(Point2D a, Point2D b,double t){
+        double v=t*t*(3-2*t);
+        return new Point2D(a.getX()+(b.getX()-a.getX())*v,a.getY()+(b.getY()-a.getY())*(1.5*t-1.5*t*t+t*t*t));
+    }
+    static void curve(GraphicsContext g,Point2D a, Point2D b){
+        double mid=(a.getY()+b.getY())/2;
+        g.beginPath();g.moveTo(a.getX(),a.getY());g.bezierCurveTo(a.getX(),mid,b.getX(),mid,b.getX(),b.getY());g.stroke();
+    }
     private void paint() {
         if (result == null || sx == 0 || sy == 0) return;
         var g = canvas.getGraphicsContext2D();
-        g.setFill(dark ? Color.web("#142638") : Color.WHITE);
-        g.fillRect(0, 0, getWidth(), getHeight());
-        g.setFill(Color.web(dark ? "#294356" : "#E2EBF1"));
+        g.clearRect(0, 0, getWidth(), getHeight());
+        if (!overview) {
+            g.setFill(colors.field());
+            g.fillRect(0, 0, getWidth(), getHeight());
+        }
+        g.setFill(colors.dots());
         for (int x = 12; x < getWidth(); x += 22)
             for (int y = 12; y < getHeight(); y += 22) g.fillOval(x, y, 1.5, 1.5);
+        g.save();
+        g.translate(getWidth()/2+panX,getHeight()/2+panY);g.scale(zoom,zoom);g.translate(-getWidth()/2,-getHeight()/2);
         g.setLineCap(StrokeLineCap.ROUND);
         g.setTextAlign(TextAlignment.CENTER);
         for (var entry : heat.entrySet()) {
@@ -121,24 +206,34 @@ final class GridCanvas extends Region {
                 var a = point(edge.from());
                 var b = point(edge.to());
                 g.setLineWidth(6 + 7 * severity);
-                g.strokeLine(a.getX(), a.getY(), b.getX(), b.getY());
+                curve(g,a,b);
             }
         }
-        for (var edge : grid.lines().values()) wire(g, edge);
+        for (var edge : grid.lines().values()){
+            g.setGlobalAlpha(trace.isEmpty()||trace.contains(edge.id())?1:.17);wire(g,edge);
+        }
+        g.setGlobalAlpha(1);
         int index = 0;
-        for (var route : result.plan()) {
-            g.setStroke(ROUTE);
+        var recovery = preview == null ? result : preview;
+        if (!overview) for (var route : recovery.plan()) {
+            g.setStroke(colors.selection());g.setLineDashes(8,6); g.setLineDashOffset(animate?-phase*25:0);
             g.setLineWidth(4);
             for (String id : route.lineIds()) {
                 var edge = grid.line(id);
                 var a = point(edge.from());
                 var b = point(edge.to());
-                g.strokeLine(a.getX(), a.getY(), b.getX(), b.getY());
+                curve(g,a,b);
             }
+            g.setLineDashes();g.setLineDashOffset(0);
             var p = point(route.consumerId());
-            badge(g, p.getX(), p.getY() - radius - 19, Integer.toString(++index), ROUTE);
+            if(preview!=null)badge(g,p.getX(),p.getY()+39,"was off",Color.web("#98484c"));
+            badge(g, p.getX(), p.getY() - 39, Integer.toString(++index), Color.web("#3e648c"));
         }
-        for (var node : grid.nodes().values()) drawNode(g, node);
+        for (var node : grid.nodes().values()){
+            g.setGlobalAlpha(trace.isEmpty()||trace.contains(node.id())?1:.3);
+            drawNode(g,node);
+        }
+        g.restore();
     }
 
     private void wire(GraphicsContext g, PowerLine line) {
@@ -150,21 +245,45 @@ final class GridCanvas extends Region {
         boolean inactive = state.failed().contains(line.from()) || state.failed().contains(line.to());
         boolean chosen = line.id().equals(selected);
         if (chosen) {
-            g.setStroke(INK);
+            g.setStroke(colors.selection());
             g.setLineWidth(7);
-            g.strokeLine(a.getX(), a.getY(), b.getX(), b.getY());
+            curve(g,a,b);
         }
-        g.setStroke(failed ? FAILED : inactive ? Color.web("#C6CED7") :
-                open ? Color.web("#9DABBB") : result.allocation().flow().containsKey(line.id()) ? WIRE : OFF);
+        g.setStroke(failed || inactive ? colors.fault() : open ? colors.tie() :
+                result.allocation().flow().containsKey(line.id()) ? colors.wire() : colors.fault());
+        if (overview) {
+            if (!open || failed) {
+                g.setLineWidth(2);
+                double mid = Math.round((a.getY() + b.getY()) / 2);
+                g.beginPath();
+                g.moveTo(a.getX(), a.getY());
+                g.lineTo(a.getX(), mid);
+                g.lineTo(b.getX(), mid);
+                g.lineTo(b.getX(), b.getY());
+                g.stroke();
+            }
+            return;
+        }
         boolean overloaded = result.allocation().load(line.id()) > line.capacityKw();
-        if (overloaded) g.setStroke(OVER);
+        if (overloaded) g.setStroke(colors.overload());
+        if(trace.contains(line.id()))g.setStroke(colors.fault());
         g.setLineWidth(overloaded ? 4 : open ? 1.5 : 2.4);
         if (open || failed) g.setLineDashes(failed ? 2 : 6, 6);
-        g.strokeLine(a.getX(), a.getY(), b.getX(), b.getY());
+        curve(g,a,b);
         g.setLineDashes();
+        if(animate&&!open&&result.allocation().load(line.id())>0){
+            for(var route:result.allocation().paths().values()){
+                int k=route.lineIds().indexOf(line.id()); if(k<0)continue;
+                boolean reverse=route.nodeIds().get(k).equals(line.from());
+                double t=phase*(.25+.045*result.allocation().load(line.id())/1000)%1;
+                var dot=along(a,b,reverse?1-t:t);
+                g.setFill(colors.supply());
+                g.fillOval(dot.getX()-2.6,dot.getY()-2.6,5.2,5.2);break;
+            }
+        }
         if (failed || chosen || overloaded) {
             var p = a.midpoint(b);
-            badge(g, p.getX(), p.getY(), failed ? "× " + line.id() : overloaded ? line.id() + " overload" : line.id(), INK);
+            badge(g, p.getX(), p.getY(), failed ? "× " + line.id() : overloaded ? line.id() + " overload" : line.id(), Color.web("#435971"));
         }
     }
 
@@ -189,42 +308,59 @@ final class GridCanvas extends Region {
         };
         int load = result.allocation().load(node.id());
         boolean over = rated > 0 && load > rated;
-        Color color = failed ? FAILED : over ? OVER : on ? ON : OFF;
-        String status = failed ? "Failed" : over ? String.format(Locale.ROOT, "%.1f%% overload", 100.0 * load / rated)
-                : on ? "Energized" : "No power";
-        boolean chosen = node.id().equals(selected);
+        Color color = failed || !on ? colors.fault() : over ? colors.overload() : colors.supply();
+        boolean small=node instanceof ConsumerArea;
+        if (overview) {
+            drawSymbol(g, node, x, y, color);
+            return;
+        }
+        double w=nodeWidth(small), h=small?55:43;
+        g.save();g.translate(x,y);
+        g.scale(nodeScale(),nodeScale());
+        g.setFill(colors.node());
+        g.fillRoundRect(-w/2,-h/2,w,h,12,12);
+        g.setLineWidth(node.id().equals(selected)?2.4:1.2);
+        g.setStroke(node.id().equals(selected) ? colors.selection() : failed || !on || over ? color : colors.border());
+        g.strokeRoundRect(-w/2,-h/2,w,h,13,13);
+        g.setFill(color);g.setStroke(color);
+        g.save();g.translate(small?0:-w/2+13,small?-13:0);g.scale(.64,.64);g.setLineWidth(2);
+        icon(g,node);g.restore();
+        g.setFill(colors.text());g.setFont(Font.font("Segoe UI",FontWeight.BOLD,12));
+        if(node instanceof ConsumerArea a){
+            g.fillText(node.id(),0,7,w-2);
+            g.setFill(!on ? colors.fault() : colors.muted());g.setFont(Font.font("Segoe UI", a.priority()==1?FontWeight.BOLD:FontWeight.NORMAL,11));
+            g.fillText(!on?"OFF":"P"+a.priority(),0,21);
+        }else{
+            g.fillText(node.id(),-w/2+32,-1,19);
+            g.setFont(Font.font("Consolas",FontWeight.BOLD,12));g.setFill(color);
+            g.fillText(failed?"FAILED":Units.formatMw(load),18,-1,w-48);
+            g.setFill(colors.border());g.fillRoundRect(-w/2+24,8,w-34,4,4,4);
+            g.setFill(color); g.fillRoundRect(-w/2+24,8,(w-34)*Math.min(1,(double)load/rated),4,4,4);
+        }
+        g.restore();
+    }
+
+    private void drawSymbol(GraphicsContext g, GridNode node, double x, double y, Color color) {
+        boolean area = node instanceof ConsumerArea;
+        double w = area ? Math.min(32, getWidth()/15) : 74;
+        double h = area ? 30 : 36;
         g.save();
         g.translate(x, y);
-        g.setFill(Color.WHITE);
-        g.fillOval(-r - 5, -r - 5, 2 * r + 10, 2 * r + 10);
-        if (chosen) {
-            g.setStroke(INK);
-            g.setLineWidth(2.5);
-            g.strokeOval(-r - 5, -r - 5, 2 * r + 10, 2 * r + 10);
-        }
-        g.scale(r / 18, r / 18);
+        g.setFill(colors.node());
+        g.setStroke(color.equals(colors.supply()) ? colors.border() : color);
+        g.setLineWidth(1);
+        g.fillRoundRect(-w/2, -h/2, w, h, 12, 12);
+        g.strokeRoundRect(-w/2, -h/2, w, h, 12, 12);
+        g.setFill(area ? colors.muted() : colors.text());
+        g.setFont(Font.font("Segoe UI", area ? FontWeight.NORMAL : FontWeight.BOLD, area ? 13 : 14));
+        g.fillText(node.id(), area ? 0 : 12, area ? 32 : 5, area ? w : 40);
+        if (!area) g.translate(-16, 0);
+        g.scale(.76, .76);
         g.setFill(color);
-        if (node instanceof PowerSource) g.fillRoundRect(-17, -17, 34, 34, 7, 7);
-        else g.fillOval(-18, -18, 36, 36);
-        g.setFill(Color.WHITE);
-        g.setStroke(Color.WHITE);
+        g.setStroke(color);
         g.setLineWidth(2);
-        if (failed) {
-            g.strokeLine(-7, -7, 7, 7);
-            g.strokeLine(7, -7, -7, 7);
-        } else icon(g, node);
+        icon(g, node);
         g.restore();
-        double w = rated > 0 ? 108 : Math.min(74, 86 * sx);
-        double labelY = y + r + 8;
-        g.setFill(dark ? Color.web("#142638") : Color.rgb(255, 255, 255, .86));
-        g.fillRoundRect(x - w / 2, labelY - 1, w, 31, 8, 8);
-        g.setFont(Font.font("Segoe UI", FontWeight.BOLD, 12));
-        g.setFill(dark ? Color.WHITE : INK);
-        String label = node.id() + (node instanceof ConsumerArea c ? "  P" + c.priority() : "   " + Units.formatMw(load));
-        g.fillText(label, x, labelY + 11, w - 3);
-        g.setFont(Font.font("Segoe UI", FontWeight.SEMI_BOLD, 11));
-        g.setFill(over || !on ? Color.web(dark ? "#FFB378" : "#984300") : dark ? Color.web("#BBD3E5") : MUTED);
-        g.fillText(status, x, labelY + 25, w - 2);
     }
 
     private static void icon(GraphicsContext g, GridNode node) {

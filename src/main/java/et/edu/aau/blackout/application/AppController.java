@@ -4,12 +4,10 @@ import et.edu.aau.blackout.algorithms.*;
 import et.edu.aau.blackout.io.SampleGridFactory;
 import et.edu.aau.blackout.model.*;
 import et.edu.aau.blackout.network.*;
-import et.edu.aau.blackout.services.ReportService;
 import et.edu.aau.blackout.simulation.*;
 import javafx.beans.property.*;
 import java.io.IOException;
 import java.nio.file.Path;
-import java.time.LocalDateTime;
 import java.util.*;
 import static et.edu.aau.blackout.model.Units.formatMw;
 
@@ -25,7 +23,6 @@ public final class AppController {
     private long revision;
     private List<ContingencyAnalyzer.Impact> impacts = List.of();
     private final GridSimulator simulator = new GridSimulator();
-    private final ReportService reports = new ReportService();
     private final ReadOnlyObjectWrapper<AppState> state = new ReadOnlyObjectWrapper<>();
     private long run;
 
@@ -172,6 +169,28 @@ public final class AppController {
                 s.preset() + (s.preset().state(grid).equals(s.result().basedOn()) ? "" : " (modified)");
     }
 
+    public void switchTie(String id) {
+        if (comparing() || !grid.lines().containsKey(id) || grid.line(id).initiallyClosed()) return;
+        GridState state = current().result().basedOn();
+        if (state.failed().contains(id)) {
+            message("Restore the failed tie first.");
+            return;
+        }
+        boolean close = state.open().contains(id);
+        GridState next = close ? state.withClosed(id) : state.withOpen(id);
+        transition(grid, next, current().preset(), id, (close ? "Closed " : "Opened ") + id, true);
+    }
+
+    public void step(Dynamics clock){
+        var old=current().result();
+        var next=clock.tick(grid,old);
+        if(next!=old.basedOn()){
+            var ids=new TreeSet<>(next.failed());ids.removeAll(old.basedOn().failed());
+            var ties=new TreeSet<>(old.basedOn().open());ties.removeAll(next.open());
+            transition(grid,next,current().preset(),null,"Trip "+ids+" · emergency transfer "+ties,true);
+        }
+    }
+
     public void scale(double value) {
         InvalidGridException.require(value >= .8 && value <= 1.5, "Scale must be 0.8 to 1.5.");
         var s = current();
@@ -179,6 +198,11 @@ public final class AppController {
         if (old.demandScale() == value) return;
         transition(grid, new GridState(old.failed(), old.open(), value), s.preset(), s.selected(),
                 "Demand ×" + value, true);
+    }
+
+    public void runDraft(PowerGrid draft){
+        Editor.validate(draft);
+        transition(draft,draft.initial(),Scenario.G0,null,"Run edited topology",true);
     }
 
     public boolean openGrid(Path path) {
@@ -226,31 +250,5 @@ public final class AppController {
         var s = current();
         record(text);
         state.set(new AppState(s.preset(), s.selected(), s.result(), text));
-    }
-
-    public String report() {
-        var s = current();
-        String scenario = scenarioName();
-        return reports.render(grid, s.result(), scenario, LocalDateTime.now())
-                + String.format(Locale.ROOT, "%nResilience now %.2f%%   Projected %.2f%%%n",
-                s.result().kpis().resilience(), projection().kpis().resilience());
-    }
-
-    public List<String> advice() {
-        var r = display();
-        var advisor = new LoadShedAdvisor();
-        return r.unrestorable().stream().flatMap(u -> advisor.suggest(grid, r.basedOn(), r.allocation(),
-                r.plan(), u).stream()).toList();
-    }
-
-    public boolean export(Optional<Path> path) {
-        try {
-            boolean saved = reports.save(path, report());
-            message(saved ? "Saved report to " + path.get() : "Export cancelled.");
-            return saved;
-        } catch (IOException | SecurityException ex) {
-            message("Could not save the report. Choose a writable file and try again.");
-            return false;
-        }
     }
 }
