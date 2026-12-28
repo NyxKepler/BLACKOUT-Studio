@@ -28,6 +28,9 @@ public final class Walkthrough extends Application {
         if (!ok) throw new AssertionError("Unexpected dashboard state");
     }
     private static void capture(Scene scene, String suffix) throws Exception {
+        // Resolve newly opened scroll panes even when the walkthrough saves no screenshots.
+        scene.getRoot().applyCss();
+        scene.getRoot().layout();
         String base = System.getProperty("blackout.capture");
         if (base == null) return;
         var image = scene.snapshot(null);

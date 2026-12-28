@@ -1,17 +1,93 @@
-name: Verify
-on: [push, pull_request]
+name: Build and test
+on:
+  push:
+    branches: [main]
+    tags: ['v*.*.*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require a matching release version on main
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          git merge-base --is-ancestor HEAD origin/main
+          version=$(python3 -c 'import xml.etree.ElementTree as ET; print(ET.parse("pom.xml").findtext("{*}version"))')
+          test "$GITHUB_REF_NAME" = "v$version"
+          test -s "docs/releases/$GITHUB_REF_NAME.md"
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
           cache: maven
-      - run: mvn -B clean verify
-      - uses: actions/upload-artifact@v4
+      - run: mvn -B -ntp clean verify
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
         with:
-          name: coverage
-          path: target/site/jacoco/
+          name: test-results
+          path: |
+            target/site/jacoco/
+            target/surefire-reports/*.xml
+          retention-days: 14
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: mvn -B -ntp clean verify
+      - name: Validate Javadoc
+        run: ./scripts/api-docs.ps1
+      - name: Exercise the JavaFX workspaces
+        run: ./scripts/walkthrough.ps1
+      - name: Package, extract and smoke-test Windows x64
+        run: ./scripts/distribute.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-x64
+          path: target/dist/
+          retention-days: 14
+          if-no-files-found: error
+
+  publish:
+    if: github.repository == 'NyxKepler/BLACKOUT-Studio' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    needs: [verify, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-x64
+          path: dist
+      - name: Publish verified Windows package and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: dist
+        run: |
+          sha256sum --check SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --latest \
+            --title "BLACKOUT Studio ${GITHUB_REF_NAME#v}" \
+            --notes-file "../docs/releases/$GITHUB_REF_NAME.md" BLACKOUT-Studio-*-Windows-x64.zip SHA256SUMS.txt

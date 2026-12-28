@@ -16,13 +16,16 @@ public final class MainApp extends Application {
                 Math.min(940, bounds.getHeight() - 54));
         scene.getStylesheets().add(Objects.requireNonNull(getClass().getResource("/blackout.css")).toExternalForm());
         dashboard.shortcuts(scene);
-        stage.setTitle("BLACKOUT 2.0  /  Grid simulator");
+        String version = MainApp.class.getPackage().getImplementationVersion();
+        stage.setTitle("BLACKOUT Studio" + (version == null ? "" : " " + version));
         stage.setMinWidth(Math.min(1040, bounds.getWidth()));
         stage.setMinHeight(Math.min(710, bounds.getHeight()));
-        stage.getIcons().add(Kit.LOGO);
+        stage.getIcons().setAll(Kit.logo(256), Kit.logo(48), Kit.logo(32), Kit.logo(16));
         stage.setScene(scene);
         stage.show();
         if (getParameters().getRaw().contains("--smoke")) {
+            if (stage.getIcons().stream().anyMatch(javafx.scene.image.Image::isError))
+                throw new AssertionError("Missing application icon");
             dashboard.open("Builder");dashboard.open("Training");dashboard.open("Grid");
             controller.load(et.edu.aau.blackout.application.Scenario.G1);
             controller.recover();

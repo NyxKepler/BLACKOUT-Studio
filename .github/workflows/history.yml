@@ -1,0 +1,78 @@
+name: Verify archived releases
+on:
+  workflow_dispatch:
+    inputs:
+      restore:
+        description: Recreate missing releases from verified upstream files
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check original tags, archive hashes and packaged apps
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = 'https://github.com/NyxKepler/Project-BLACKOUT/releases/download'
+          foreach ($tag in 'v1.0', 'v2.0.1') {
+            $manifest = Get-Content "docs/releases/$tag.json" -Raw | ConvertFrom-Json
+            if ((git rev-parse "$tag^{}") -ne $manifest.commit) { throw "Unexpected commit for $tag" }
+            $dir = (New-Item -ItemType Directory -Path "verified/$tag" -Force).FullName
+            foreach ($entry in $manifest.assets.psobject.Properties) {
+              $file = Join-Path $dir $entry.Name
+              curl.exe -fsSL --retry 3 "$base/$tag/$($entry.Name)" -o $file
+              if ($LASTEXITCODE -or (Get-FileHash $file).Hash -ne $entry.Value) { throw "Bad asset $file" }
+            }
+            $zip = "$dir/BLACKOUT-Windows-x64.zip"
+            $expected = (Get-Content "$dir/SHA256SUMS.txt" -Raw).Trim().Split(' ')[0]
+            if ((Get-FileHash $zip).Hash -ne $expected) { throw "Bad published checksum for $tag" }
+            Expand-Archive $zip "$env:RUNNER_TEMP/$tag"
+            ./scripts/check-package.ps1 -App "$env:RUNNER_TEMP/$tag/BLACKOUT/BLACKOUT.exe"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.restore
+        with:
+          name: verified-history
+          path: verified/
+          retention-days: 1
+          if-no-files-found: error
+
+  restore:
+    needs: audit
+    if: inputs.restore && github.repository == 'NyxKepler/BLACKOUT-Studio'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: verified-history
+      - name: Publish missing archives without replacing existing releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for tag in v1.0 v2.0.1; do
+            if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then continue; fi
+            if [[ "$tag" == v1.0 ]]; then
+              summary="The original classroom simulator, including its guide and presentation."
+            else
+              summary="The simplified three-workspace edition with the slate theme and circuit logo."
+            fi
+            gh release create "$tag" -R "$GITHUB_REPOSITORY" --verify-tag --latest=false \
+              --title "BLACKOUT ${tag#v} · Archive" \
+              --notes "$summary
+
+          These files are byte-for-byte copies of the [original $tag release](https://github.com/NyxKepler/Project-BLACKOUT/releases/tag/$tag). The archive check verified the original tag, file hashes and packaged Windows smoke test. Extract the complete Windows ZIP and run BLACKOUT/BLACKOUT.exe.
+
+          For all seven workspaces, use [BLACKOUT Studio](https://github.com/NyxKepler/BLACKOUT-Studio/releases/latest)." "$tag"/*
+          done

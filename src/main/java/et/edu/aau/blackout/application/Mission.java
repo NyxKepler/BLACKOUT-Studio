@@ -9,7 +9,7 @@ public enum Mission {
     CARE("Critical Care","Restore H1 and W1.",2,1),
     TWO("Two Switches","Restore 4.5 MW in two closures.",2,1),
     PEAK("Evening Peak","At ×1.20 restore H1 without overload.",1,1.2),
-    MARGIN("Reserve Margin","Restore H1 and leave T3 at or below 80%.",2,1),
+    MARGIN("Reserve Margin","Restore H1 and keep every transformer at or below 80%.",2,1),
     BEAT("Beat the Algorithm","Match or beat priority recovery in three moves.",3,1);
     public final String title,goal;
     public final int budget;

@@ -1,44 +1,63 @@
-# BLACKOUT 2.0 · JavaFX preview
+# BLACKOUT Studio
 
-[![Java verification](https://github.com/NyxKepler/Project-BLACKOUT/actions/workflows/verify.yml/badge.svg?branch=feature%2Fblackout-2.0)](https://github.com/NyxKepler/Project-BLACKOUT/actions/workflows/verify.yml)
+[![Build and test](https://github.com/NyxKepler/BLACKOUT-Studio/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/NyxKepler/BLACKOUT-Studio/actions/workflows/verify.yml)
+[![Release](https://img.shields.io/github/v/release/NyxKepler/BLACKOUT-Studio?label=Windows%20x64)](https://github.com/NyxKepler/BLACKOUT-Studio/releases/latest)
 
-This branch adds the Home, Grid, Builder, Compare, Training, Reports and Presenter screens. The [1.0 release](https://github.com/NyxKepler/Project-BLACKOUT/releases/tag/v1.0) remains separate. The PDF, slides and earlier verification notes under docs describe 1.0.
+A JavaFX desktop simulator for exploring power outages and testing recovery decisions. Start with the AAU sample network, take a transformer offline, and decide which loads to restore before you run out of spare capacity.
 
-**Educational graph simulation only.** Allocated kW and directional markers describe chosen supply routes. The simulator omits real electrical power flow, voltage, frequency, protection settings and physical timing. Never use it to operate a grid.
+**[Download for Windows x64](https://github.com/NyxKepler/BLACKOUT-Studio/releases/latest) · [User guide](docs/guide.md) · [Simulation model](docs/model.md) · [Build and test](docs/build.md) · [Release history](CHANGELOG.md)**
 
-## Run this preview
+![BLACKOUT Grid showing the T2 outage, four disconnected areas and three proposed switching actions](docs/images/recovery.png)
 
-On Windows x64 extract the entire portable ZIP, keep its folders together and open BLACKOUT.exe. For a source build use JDK 21 or newer, then run `mvn clean verify` and `mvn javafx:run`. No account is required. The current sample includes 2 sources, 4 transformers, 12 areas and 23 lines including 7 ties.
+## Run your first outage
 
-[2.0 walkthrough and limitations](docs/preview-2.md) · [Sample grid](examples/AAU-grid.json)
+Extract the entire Windows ZIP and open `BLACKOUT/BLACKOUT.exe`. A Java runtime is included. Keep the `app` and `runtime` folders next to the executable.
 
-## First experiment
+1. On Home, choose **Open G1**. Transformer T2 goes offline. The hospital H1, pump W1 and two residential areas lose power.
+2. Choose **Recover**. Read the three proposed tie closures in the Recovery tab.
+3. Select **Preview after** to check the projected load on T3. Choose **Apply plan** to close the ties. Use **Ctrl+Z** to undo.
 
-1. Choose **G1** and press **Load**. Transformer T2 fails. Four areas lose power.
-2. Press **Space**. The planner reserves the remaining 5.5 MW at T3 for H1, W1 and R3. Review the numbered routes and R4's explanation. Press **Ctrl+E** to save the preview.
-3. Select **Preview after** to inspect the projection. **Apply plan** changes the simulated switch positions, leaving T2 failed. T3 reaches its exact rating and 11 areas have power.
-4. Compare with **Show before**, return to **Show current**, or use **Ctrl+Z** and **Ctrl+Y** to undo and redo. A later fault invalidates the previous proposal.
-5. Try **G2** for a hypothetical load-shedding advisory, **G5** for overloads and **G0** for the 41-case N−1 ranking. The **Heat** overlay shows higher residual weighted demand in red.
+| Sample grid at ×1.00 demand | Areas supplied | Supplied | Unserved |
+| --- | ---: | ---: | ---: |
+| G0 · Normal supply | 12 of 12 | 21.5 MW | 0 MW |
+| G1 · T2 offline | 8 of 12 | 14.8 MW | 6.7 MW |
+| G1 · After priority recovery | 11 of 12 | 20.3 MW | 1.2 MW |
 
-Select any node or line with the mouse or list. Use **F** to fail and **R** to restore only the selected element. Open **Inspector** to see connections. Change demand with the 0.8–1.5 slider. Use **File** to save or open JSON. The file contains the topology and current simulated state. Undo history, mission progress, recent files, theme and scans are session-only. Save an event log from Reports to replay the simulation later.
+T3 has 5.5 MW of spare capacity. H1, W1 and R3 use all of it. R4 still needs another 1.2 MW.
 
-## Build from source
+## What changes when demand rises?
 
-Use JDK 21 and Maven 3.9.16 or later with JAVA_HOME pointing to a full JDK. Run from the repository root.
+Reload G1, set demand to **×1.20**, then open **Compare**. Priority first restores H1 and 3.60 MW. Maximum MW restores 4.44 MW while leaving H1 offline. The extra 0.84 MW comes at the cost of hospital service.
+
+![Comparison of priority first, maximum MW and balanced margin on G1 at 120 percent demand](docs/images/strategies.png)
+
+## Workspaces
+
+| Workspace | What you can do |
+| --- | --- |
+| Home | Load an example or open a saved project. |
+| Grid | Inject faults, switch ties, play a daily demand curve and scan single failures. Switch between schematic, city and split views. |
+| Builder | Edit a draft network, check its connections and run it in the simulator. |
+| Compare | Evaluate three recovery strategies on the same starting state. |
+| Training | Solve six manual switching missions with closure budgets. |
+| Reports | Replay session snapshots and export diagrams, data or a printable report. |
+| Presenter | Walk through a four-step demonstration with speaker controls and an audience window. |
+
+Hover over the left rail to identify each workspace. **Ctrl+K** finds a node or line. The [sample JSON](examples/AAU-grid.json) is a starting point for custom networks.
+
+## Run from source
+
+Install a JDK 21 and Maven 3.9 or later. From the repository root, run the following commands in a desktop session.
 
 ```sh
 mvn clean verify
 mvn javafx:run
 ```
 
-On Windows, after the Maven build, run the following PowerShell scripts to generate API docs and test the portable application.
+The project uses JavaFX, Gson and JUnit. The [build guide](docs/build.md) covers the Windows walkthrough, packaging and release checks.
 
-```powershell
-./scripts/api-docs.ps1
-./scripts/package-windows.ps1
-./scripts/check-package.ps1
-```
+## Scope and origins
 
-The build pins JavaFX 21.0.6, Gson 2.13.2, JUnit 5.11.4 and JaCoCo 0.8.14. Verification checks package boundaries and an 85% minimum per non-UI package. View coverage in `target/site/jacoco/index.html` and API docs in `target/api/index.html`.
+BLACKOUT is a classroom model of connectivity, rated capacity and priority-weighted demand. It does not solve AC power flow or model actual protection systems. **Never use it to direct real switching.**
 
-[Architecture and OOP](docs/architecture.md) · [Design decisions](docs/decisions.md) · [Verification](docs/verification.md) · [Checkpoints](docs/checkpoints.md)
+Studio continues [Project-BLACKOUT](https://github.com/NyxKepler/Project-BLACKOUT) in a separate repository. Its `main` branch integrates the full `feature/blackout-2.0` workspace set. The earlier three-workspace build is preserved at `v2.0.1`. See [release history](CHANGELOG.md) for the difference between tags and packaged releases.

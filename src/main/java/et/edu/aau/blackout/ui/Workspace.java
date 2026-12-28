@@ -68,7 +68,7 @@ final class Workspace extends BorderPane {
         rail.setAlignment(Pos.TOP_CENTER);setLeft(rail);
         link("Home","⌂");link("Grid","⊞");link("Builder","✎");link("Compare","▥");link("Training","⚑");link("Reports","▤");link("Presenter","▣");
         grid.comparePage.setOnAction(e->open("Compare"));
-        rail.getChildren().addAll(spring(),btn("⚙","preferences",this::settings),style(btn("AK","profile",this::profile),"avatar"));
+        rail.getChildren().addAll(spring(),btn("⚙","preferences",this::settings),style(btn("•••","profile",this::profile),"avatar"));
         c.property().addListener((o,a,b)->{
             if(page.getText().equals("Home") && a.result()!=b.result()) open("Home");
             watchers.forEach(ResultsPane::render);detached.paint();
@@ -130,7 +130,7 @@ final class Workspace extends BorderPane {
     }
     private Node home(){
         var k=c.current().result().kpis();
-        var title=txt(c.grid().nodes().containsKey("S1")?"AAU Distribution Grid":"Custom grid","title");
+        var title=txt(c.scenarioName().equals("Imported grid")?"Custom grid":"AAU Distribution Grid","title");
         var hero=row(new VBox(19,txt("CURRENT PROJECT","caption"),title,
                 txt(c.grid().nodes().size()+" nodes      "+c.grid().lines().size()+" lines      "+Units.formatMw(k.suppliedKw())+" supplied","heading"),
                 style(btn("Continue simulation    →","continue",()->open("Grid")),"primary")),gap(),art(night?1:0,390));
@@ -148,11 +148,11 @@ final class Workspace extends BorderPane {
             samples.getChildren().add(row(txt(s.toString(),"strong"),gap(),
                 btn("▶","sample"+s.name(),()->{grid.load(s);open("Grid");})));
         }
-        var focus=card(txt("Current mission","heading"),row(new VBox(10,txt("Critical Care","heading"),
+        var focus=card(txt("Practice scenario","heading"),row(new VBox(10,txt("Hospital outage","heading"),
                 txt("Restore hospital H1 after T2 fails.","hint"),
                 btn("Open G1  →","care",()->{grid.load(Scenario.G1);open("Grid");})),gap(),art(3,170)));
         samples.setPrefWidth(470);focus.setPrefWidth(470);
-        var v=new VBox(15,txt("Welcome back, Abdellah","title"),txt("BLACKOUT 2.0    /    Grid resilience simulator and training platform","hint"),
+        var v=new VBox(15,txt("BLACKOUT Studio","title"),txt("Distribution grid simulation and recovery training","hint"),
                 hero,quick,row(grow(samples),grow(focus)));
         v.setPadding(new Insets(24,32,18,32)); v.setMaxWidth(1320);
         return scroll(new StackPane(v));
@@ -161,6 +161,7 @@ final class Workspace extends BorderPane {
         Stage existing=windows.get(title);
         if(existing!=null){existing.toFront();return existing;}
         var win=new Stage();win.initOwner(owner);win.setTitle("BLACKOUT   /   "+title);
+        win.getIcons().setAll(owner.getIcons());
         var root=new StackPane(body);if(night)root.getStyleClass().add("night");
         var scene=new Scene(root,width,height);
         scene.getStylesheets().addAll(owner.getScene().getStylesheets());
@@ -175,7 +176,7 @@ final class Workspace extends BorderPane {
     void profile(){
         var menu=new ContextMenu();
         var prefs=new MenuItem("Preferences");prefs.setOnAction(e->settings());
-        var user=new MenuItem("Abdellah  ·  Local session");user.setDisable(true);
+        var user=new MenuItem("Local session");user.setDisable(true);
         menu.getItems().addAll(user,prefs);menu.show(rail,Side.RIGHT,0,0);
     }
     void shortcuts(Scene scene){

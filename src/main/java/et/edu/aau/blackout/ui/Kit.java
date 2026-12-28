@@ -11,12 +11,15 @@ import java.util.*;
 final class Kit {
     private Kit() {}
     static final Image ART = new Image(Kit.class.getResource("/city.png").toString());
-    static final Image LOGO = new Image(Kit.class.getResource("/logo.png").toString());
+    static Image logo(int size) {
+        return new Image(Objects.requireNonNull(Kit.class.getResource("/icons/" + size + ".png")).toExternalForm());
+    }
+    static final Image LOGO = logo(28);
     static ImageView art(int index,double width){
-        var v=new ImageView(index<0?LOGO:ART);
+        if(index < 0) return new ImageView(LOGO);
+        var v=new ImageView(ART);
         double w=ART.getWidth()/2,h=ART.getHeight()/4;
-        v.setViewport(index<0?new Rectangle2D(250,180,520,530):
-                new Rectangle2D(index%2*w+1,index/2*h+2,w-2,h-4));
+        v.setViewport(new Rectangle2D(index%2*w+1,index/2*h+2,w-2,h-4));
         v.setFitWidth(width); v.setPreserveRatio(true);
         return v;
     }
