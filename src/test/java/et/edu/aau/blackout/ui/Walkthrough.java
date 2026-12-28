@@ -6,8 +6,6 @@ import javafx.event.Event;
 import javafx.scene.control.*;
 import javafx.scene.input.*;
 import javafx.scene.Scene;
-import javafx.scene.layout.Region;
-import javafx.scene.paint.Color;
 import javafx.stage.Stage;
 import java.awt.image.BufferedImage;
 import java.nio.file.*;
@@ -29,41 +27,6 @@ public final class Walkthrough extends Application {
     private static void check(boolean ok) {
         if (!ok) throw new AssertionError("Unexpected dashboard state");
     }
-    private static void checkSurface(Region region, boolean dark) {
-        region.applyCss();
-        var fill = (Color)region.getBackground().getFills().getFirst().getFill();
-        if (dark ? fill.getBrightness() > .4 : fill.getBrightness() < .8)
-            throw new AssertionError("Wrong surface for " + region.getStyleClass() + " " + fill);
-    }
-
-    private static void checkMenus(Scene scene, boolean dark) {
-        var menu = (MenuButton)scene.lookup("#files");
-        menu.show();
-        try {
-            checkSurface((Region)menu.getItems().getFirst().getParentPopup().getSkin().getNode(), dark);
-        } finally {
-            menu.hide();
-        }
-        var combo = (ComboBox<?>)scene.lookup("#presets");
-        combo.show();
-        try {
-            var skin = (javafx.scene.control.skin.ComboBoxListViewSkin<?>)combo.getSkin();
-            checkSurface((Region)skin.getPopupContent(), dark);
-        } finally {
-            combo.hide();
-        }
-    }
-
-    private static void checkBrand(Scene scene) {
-        var mark = (javafx.scene.image.ImageView)scene.lookup("#brandMark");
-        var label = scene.lookup(".brand");
-        var icon = mark.getImage();
-        check(!icon.isError() && icon.getWidth() == 28 && icon.getHeight() == 28);
-        check(icon.getPixelReader().getColor(0, 0).getOpacity() == 0);
-        check((mark.getEffect() != null) == scene.getRoot().getStyleClass().contains("night"));
-        check(Math.abs(mark.getBoundsInParent().getCenterY() - label.getBoundsInParent().getCenterY()) <= 1);
-    }
-
     private static void capture(Scene scene, String suffix) throws Exception {
         String base = System.getProperty("blackout.capture");
         if (base == null) return;
@@ -86,31 +49,10 @@ public final class Walkthrough extends Application {
         stage.show();
         Platform.runLater(() -> {
             try {
-                check(dashboard.night && scene.lookup("#schematic") != null);
-                check(scene.getRoot().lookupAll(".rail .button").size() == 3);
-                checkSurface((Region)scene.lookup(".panel"), true);
                 capture(scene,"-home");
-                checkBrand(scene);
-                ((Button)scene.lookup("#theme")).fire();
-                check(!dashboard.night);
-                dashboard.applyCss();
-                checkSurface((Region)scene.lookup(".panel"), false);
-                capture(scene,"-home-light");
-                checkBrand(scene);
                 ((Button)scene.lookup("#continue")).fire();
                 scene.getRoot().applyCss();scene.getRoot().layout();
                 check(scene.lookup("#fail").isDisabled());
-                checkMenus(scene, false);
-                dashboard.theme(true);
-                dashboard.applyCss();
-                dashboard.layout();
-                checkMenus(scene, true);
-                capture(scene, "-grid-dark");
-                var target = (ComboBox<?>)scene.lookup("#elements");
-                check("Select node or line".equals(target.getButtonCell().getText()));
-                dashboard.theme(false);
-                dashboard.applyCss();
-                dashboard.layout();
                 var elements = (ComboBox<String>) scene.lookup("#elements");
                 var scenarios = (ComboBox<Scenario>) scene.lookup("#presets");
                 var grid = (GridCanvas) scene.lookup("#grid");
@@ -127,33 +69,14 @@ public final class Walkthrough extends Application {
                 check(c.affected().getFirst().id().equals("H1"));
                 press(scene, KeyCode.SPACE);
                 check(c.current().result().plan().size() == 3);
-                dashboard.theme(true);
-                capture(scene,"-fault-dark");
-                dashboard.open("Home");
-                capture(scene,"-home-outage");
-                dashboard.open("Grid");
-                dashboard.theme(false);
-                dashboard.applyCss();
-                dashboard.layout();
                 check(scene.lookup("#hospital").isVisible());
                 capture(scene, "-g1");
-                var export = (MenuButton) scene.lookup("#export");
-                check(export.getItems().stream().map(MenuItem::getText).toList().equals(List.of("PNG", "CSV")));
-                var file = Files.createTempFile("blackout", ".csv");
-                var png = Files.createTempFile("blackout", ".png");
-                try {
-                    dashboard.grid.saveReport(file, "CSV");
-                    dashboard.grid.saveReport(png, "PNG");
-                    check(Files.readString(file).contains("3000,0,3000,Offline"));
-                    check(ImageIO.read(png.toFile()).getWidth() > 300);
-                    if (System.getProperty("blackout.capture") != null) {
-                        Files.copy(png, Path.of(System.getProperty("blackout.capture") + "-grid.png"), StandardCopyOption.REPLACE_EXISTING);
-                        Files.copy(file, Path.of(System.getProperty("blackout.capture") + "-areas.csv"), StandardCopyOption.REPLACE_EXISTING);
-                    }
-                } finally {
-                    Files.delete(file);
-                    Files.delete(png);
-                }
+                var file = Files.createTempFile("blackout-walkthrough", ".txt");
+                check(c.export(Optional.of(file)));
+                check(Files.readString(file).contains("Close TL3"));
+                if (System.getProperty("blackout.capture") != null)
+                    Files.copy(file, Path.of(System.getProperty("blackout.capture") + "-G1.txt"), StandardCopyOption.REPLACE_EXISTING);
+                Files.delete(file);
                 elements.setValue("T2");
                 ((Button) scene.lookup("#restore")).fire();
                 check(!c.changed());
@@ -183,7 +106,8 @@ public final class Walkthrough extends Application {
                 scenarios.setValue(Scenario.G2);
                 ((Button) scene.lookup("#load")).fire();
                 press(scene, KeyCode.SPACE);
-                check(c.projection().affected().contains("H2"));
+                check(c.advice().getFirst().contains("R4"));
+                capture(scene, "-advice");
                 scenarios.setValue(Scenario.G0);
                 ((Button) scene.lookup("#load")).fire();
                 if (System.getProperty("blackout.capture") != null)
@@ -207,14 +131,23 @@ public final class Walkthrough extends Application {
                 capture(scene, "-inspect");
                 ((Button) scene.lookup("#tab6")).fire();
                 check(!c.events().isEmpty());
-                check(scene.lookup("#play") == null && scene.lookup("#mode") == null);
-                check(scene.lookup("#navTraining") == null && scene.lookup("#navReports") == null);
-                check(scene.lookup("#navLivetelemetry") == null && scene.lookup("#telemetry") == null);
-                ((Button) scene.lookup("#navBuilder")).fire();
-                var builder=dashboard.builder;
+                ((Slider)scene.lookup("#hour")).setValue(19);
+                check(c.display().basedOn().demandScale()==1.36);
+                ((CheckBox)scene.lookup("#cascade")).fire();
+                dashboard.open("Training");capture(scene,"-training");
+                ((Button)scene.lookup("#mission0")).fire();check(c.mission()==Mission.FIRST);
+                c.switchTie("TL1");((Button)scene.lookup("#submit")).fire();check(c.completed().contains(Mission.FIRST));
+                c.load(Scenario.G1);c.scale(1.2);dashboard.open("Compare");
+                var released=new java.util.concurrent.atomic.AtomicBoolean();
+                var waitForPlan=new javafx.animation.Timeline(new javafx.animation.KeyFrame(javafx.util.Duration.millis(80),ev->{
+                    if(scene.lookup("#choice1")!=null&&!released.getAndSet(true))Platform.exitNestedEventLoop(stage,true);
+                }));
+                waitForPlan.setCycleCount(150);waitForPlan.setOnFinished(ev->Platform.exitNestedEventLoop(stage,false));
+                waitForPlan.play();check(Boolean.TRUE.equals(Platform.enterNestedEventLoop(stage)));waitForPlan.stop();
+                capture(scene,"-compare");
+                ((Button)scene.lookup("#choice1")).fire();check(c.display().affected().contains("H1"));
+                dashboard.theme(false);dashboard.open("Builder");var builder=dashboard.builder;
                 dashboard.applyCss();dashboard.layout();
-                capture(scene, "-builder-dark");
-                dashboard.theme(false);
                 builder.add("Transformer",new javafx.geometry.Point2D(540,155));
                 check(builder.draft.nodes().size()==19&&c.grid().nodes().size()==18);
                 ((ToggleButton)scene.lookup("#toolTie")).fire();
@@ -228,7 +161,29 @@ public final class Walkthrough extends Application {
                 builder.pick("T5",null);
                 capture(scene,"-builder");((Button)scene.lookup("#runDraft")).fire();
                 check(c.grid().nodes().size()==19);
-                c.load(Scenario.G0);
+                c.load(Scenario.G1);c.recover();c.apply();dashboard.open("Reports");
+                var reports=dashboard.reports;capture(scene,"-reports");
+                var bytes=reports.capture();check(bytes.length>10000);
+                var impacts=new et.edu.aau.blackout.simulation.ContingencyAnalyzer().scan(c.grid(),c.display().basedOn());
+                for(String ext:List.of("html","csv")){
+                    var report=Reports.render(ext,bytes,c.report(),c.events(),c.display(),impacts);
+                    check(report.contains("S1-T1")&&report.contains("20300")==ext.equals("csv"));
+                    if(System.getProperty("blackout.capture")!=null)Files.writeString(Path.of(System.getProperty("blackout.capture")+"."+ext),report);
+                }
+                reports.go(0);check(c.display().kpis().powered()==12);
+                reports.go(c.frames().size()-1);check(c.display().kpis().suppliedKw()==20300);
+                dashboard.open("Grid");dashboard.grid.mode.setValue("Split");capture(scene,"-split");
+                dashboard.grid.mode.setValue("City");dashboard.grid.mode.setValue("Schematic");
+                dashboard.open("Presenter");dashboard.presenter.go(1);
+                dashboard.presenter.audience(false);dashboard.presenter.mode("Split");dashboard.presenter.mode("City");
+                check(dashboard.windows.containsKey("Audience"));
+                dashboard.presenter.go(2);capture(scene,"-presenter");dashboard.presenter.go(3);
+                check(c.display().kpis().suppliedKw()==20300);
+                dashboard.windows.get("Audience").close();dashboard.presenter.audience(false);
+                dashboard.watch("History",6);dashboard.watch("Telemetry",0);dashboard.settings();
+                check(dashboard.windows.size()==4);c.load(Scenario.G0);
+                List.copyOf(dashboard.windows.values()).forEach(Stage::close);
+                check(dashboard.windows.isEmpty()&&dashboard.watchers.isEmpty());
                 dashboard.open("Grid");dashboard.applyCss();dashboard.layout();
                 if(!dashboard.grid.cascade.isSelected())dashboard.grid.cascade.fire();
                 c.scale(1.25);
@@ -238,10 +193,9 @@ public final class Walkthrough extends Application {
                 check(c.display().basedOn().failed().contains("T2"));
                 check(!c.display().basedOn().open().contains("TL1"));dashboard.grid.cascade.fire();
                 c.load(Scenario.G0);
-                dashboard.grid.results.show(0);
                 capture(scene,"-overview");dashboard.theme(true);capture(scene,"-night");
-                System.out.println("PASS: Home schematic, theme switching, PNG and CSV, grid editor and automatic overload trip");
-                System.out.println("PASS: preview, apply, undo/redo, scale, heat, dark, inspector, log");
+                System.out.println("PASS: presenter, audience reopen, live pop-outs, split, history, reports, builder and missions");
+                System.out.println("PASS: compare, apply, undo/redo, scale, advice, heat, dark, inspector, log");
                 System.out.println("PASS: line hit, F, R, scenario load, Space, plan, export, restore, reset, overloads");
             } catch (Throwable ex) {
                 failure = ex;

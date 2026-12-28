@@ -6,7 +6,7 @@ import java.util.*;
 import static et.edu.aau.blackout.algorithms.Reason.*;
 import static et.edu.aau.blackout.model.Units.formatMw;
 
-/** Priority-first greedy recovery with capacity reservation and a final capacity check. */
+/** Priority-first greedy recovery with capacity reservation and a closed-view replay. */
 public final class RecoveryPlanner {
     /** Ordered outcomes. Switches remain open in the caller's state. */
     public record Proposal(List<Route> routes, List<Unrestorable> blocked) {
@@ -30,21 +30,22 @@ public final class RecoveryPlanner {
                 .thenComparing(ConsumerArea::id);
     }
 
-    private record Limits(Allocation current, int demand) implements RouteConstraint {
+    private record Limits(Map<String, Integer> flow, int demand, boolean checkSources, boolean checkLines) implements RouteConstraint {
         public boolean canTraverse(GridNode node) {
-            return !(node instanceof Transformer t) || t.ratedCapacityKw() - current.load(t.id()) >= demand;
+            return !(node instanceof Transformer t) || t.ratedCapacityKw() - flow.getOrDefault(t.id(), 0) >= demand;
         }
-        public boolean canUse(PowerLine line) { return line.capacityKw() - current.load(line.id()) >= demand; }
+        public boolean canUse(PowerLine line) { return !checkLines || line.capacityKw() - flow.getOrDefault(line.id(), 0) >= demand; }
         public boolean canTerminateAt(PowerSource s) {
-            return s.capacityKw() - current.load(s.id()) >= demand;
+            return !checkSources || s.capacityKw() - flow.getOrDefault(s.id(), 0) >= demand;
         }
     }
 
     public Proposal plan(PowerGrid grid, GridState state, Allocation existing) {
         var full = WorkingGraph.full(grid, state);
-        Allocation current = existing;
+        var flow = new TreeMap<>(existing.flow());
         var accepted = new ArrayList<Route>();
         var blocked = new ArrayList<Unrestorable>();
+        var expected = new TreeMap<>(existing.paths());
         GridState trial = state;
         var areas = grid.ofType(ConsumerArea.class).stream()
                 .filter(a -> !existing.paths().containsKey(a.id())).sorted(order(state)).toList();
@@ -55,36 +56,35 @@ public final class RecoveryPlanner {
                 continue;
             }
             int demand = state.scaled(area.demandKw());
-            var route = finder.find(full, id, new Limits(current, demand));
+            var route = finder.find(full, id, new Limits(flow, demand, true, true));
             if (route.isEmpty()) {
-                blocked.add(diagnose(full, id, demand, current));
+                blocked.add(diagnose(full, id, demand, flow));
                 continue;
             }
 
-            // Try closing the ties on a copy. Keep the change only if earlier routes still work.
+            // Validate each prefix so a rejected route cannot consume capacity or displace a higher priority one.
             Route path = route.get();
             GridState next = trial;
             for (String line : path.switchesToClose()) next = next.withClosed(line);
-            Allocation proposed = allocator.allocate(grid, next);
-            String conflict = conflict(grid, proposed, current, path);
+            expected.put(id, path);
+            String conflict = conflict(grid, allocator.allocate(grid, next), expected);
             if (conflict != null) {
+                expected.remove(id);
                 blocked.add(new Unrestorable(id, ALLOCATION_CONFLICT, conflict));
                 continue;
             }
             trial = next;
-            current = proposed;
+            SupplyAllocator.reserve(flow, path);
             accepted.add(path);
         }
         return new Proposal(accepted, blocked);
     }
 
-    private static String conflict(PowerGrid grid, Allocation actual, Allocation previous, Route addition) {
-        var expected = new TreeMap<>(previous.paths());
-        expected.put(addition.consumerId(), addition);
+    private static String conflict(PowerGrid grid, Allocation actual, Map<String, Route> expected) {
         if (!actual.paths().keySet().equals(expected.keySet())) return "The switches would change other areas' supply.";
         for (var path : expected.values()) {
-            var assigned = actual.paths().get(path.consumerId());
-            if (!path.lineIds().equals(assigned.lineIds())) {
+            var replay = actual.paths().get(path.consumerId());
+            if (!path.lineIds().equals(replay.lineIds())) {
                 return "Closing these switches would reroute " + path.consumerId() + ".";
             }
         }
@@ -100,33 +100,34 @@ public final class RecoveryPlanner {
         return null;
     }
 
-    // Explain the first bottleneck on the shortest healthy route.
-    private Unrestorable diagnose(WorkingGraph graph, String id, int demand, Allocation current) {
-        var route = finder.find(graph, id, DijkstraRouteFinder.UNLIMITED);
-        if (route.isEmpty()) return new Unrestorable(id, NO_PATH, "No healthy path to an active source.");
-
-        var limits = new Limits(current, demand);
-        for (String nodeId : route.get().nodeIds()) {
-            GridNode node = graph.grid().node(nodeId);
-            if (node instanceof Transformer t && !limits.canTraverse(t)) {
-                return capacity(id, TRANSFORMER_CAPACITY, nodeId, t.ratedCapacityKw(), current, demand);
+    private Unrestorable diagnose(WorkingGraph graph, String id, int demand, Map<String, Integer> flow) {
+        var any = finder.find(graph, id, DijkstraRouteFinder.UNLIMITED);
+        if (any.isEmpty()) return new Unrestorable(id, NO_PATH, "No healthy path to an active source.");
+        var transformersOnly = new Limits(flow, demand, false, false);
+        var viable = finder.find(graph, id, transformersOnly);
+        if (viable.isEmpty()) {
+            for (String node : any.get().nodeIds()) {
+                if (graph.grid().node(node) instanceof Transformer t && !transformersOnly.canTraverse(t)) {
+                    return capacity(id, TRANSFORMER_CAPACITY, node, t.ratedCapacityKw(), flow, demand);
+                }
             }
-            if (node instanceof PowerSource s && !limits.canTerminateAt(s)) {
-                return capacity(id, SOURCE_CAPACITY, nodeId, s.capacityKw(), current, demand);
+            throw new IllegalStateException("Inconsistent transformer constraint");
+        }
+        var withSource = finder.find(graph, id, new Limits(flow, demand, true, false));
+        if (withSource.isPresent()) {
+            for (String edge : withSource.get().lineIds()) {
+                int rating = graph.grid().line(edge).capacityKw();
+                if (rating - flow.getOrDefault(edge, 0) < demand)
+                    return capacity(id, LINE_CAPACITY, edge, rating, flow, demand);
             }
         }
-        for (String lineId : route.get().lineIds()) {
-            PowerLine line = graph.grid().line(lineId);
-            if (!limits.canUse(line)) {
-                return capacity(id, LINE_CAPACITY, lineId, line.capacityKw(), current, demand);
-            }
-        }
-        return new Unrestorable(id, NO_PATH, "No available route.");
+        var source = (PowerSource) graph.grid().node(viable.get().sourceId());
+        return capacity(id, SOURCE_CAPACITY, source.id(), source.capacityKw(), flow, demand);
     }
 
     private static Unrestorable capacity(String id, Reason reason, String element, int rating,
-                                          Allocation current, int demand) {
-        int spare = Math.max(0, rating - current.load(element));
+                                          Map<String, Integer> flow, int demand) {
+        int spare = Math.max(0, rating - flow.getOrDefault(element, 0));
         return new Unrestorable(id, reason, element, element + " has " + formatMw(spare) + " spare, needs " + formatMw(demand) + ".");
     }
 }
