@@ -38,7 +38,7 @@
         <configuration><mainClass>et.edu.aau.blackout.ui.Launcher</mainClass></configuration>
       </plugin>
       <plugin>
-        <groupId>org.jacoco</groupId><artifactId>jacoco-maven-plugin</artifactId><version>0.8.14</version>
+        <groupId>org.jacoco</groupId><artifactId>jacoco-maven-plugin</artifactId><version>0.8.16</version>
         <configuration><excludes><exclude>**/ui/**</exclude></excludes></configuration>
         <executions>
           <execution><goals><goal>prepare-agent</goal></goals></execution>
