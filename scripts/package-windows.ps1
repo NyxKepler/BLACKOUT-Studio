@@ -28,6 +28,8 @@ foreach ($module in @("base", "graphics", "controls")) {
     --add-modules java.desktop,java.logging,java.prefs,java.xml,java.scripting,jdk.unsupported,jdk.unsupported.desktop,jdk.charsets,jdk.crypto.ec --java-options "--enable-native-access=ALL-UNNAMED"
 if ($LASTEXITCODE -ne 0) { throw "jpackage failed." }
 $folder = Join-Path $Destination 'BLACKOUT'
+# Some Windows JDKs copy a read-only launcher, which blocks the next Maven clean.
+(Get-Item -LiteralPath "$folder\BLACKOUT.exe").IsReadOnly = $false
 Copy-Item "$root\README.md" $folder
 Copy-Item "$root\CHANGELOG.md" $folder
 New-Item -ItemType Directory -Path "$folder\docs" | Out-Null
