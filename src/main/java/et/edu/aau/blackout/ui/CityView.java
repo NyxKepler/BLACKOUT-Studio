@@ -18,6 +18,16 @@ final class CityView extends Region {
     private final GraphicsContext g=canvas.getGraphicsContext2D();
     private double zoom=1,dx,dy,lastX,lastY;
     private boolean drag;
+    private Theme colors = Theme.LIGHT;
+
+    void setNight(boolean night) {
+        colors = night ? Theme.DARK : Theme.LIGHT;
+        paint();
+    }
+
+    private Color surface(String light, String dark) {
+        return Color.web(colors == Theme.DARK ? dark : light);
+    }
     CityView(AppController controller){
         c=controller;getChildren().add(canvas);
         setMinSize(210,180);setPrefSize(900,500);
@@ -37,24 +47,24 @@ final class CityView extends Region {
         });
     }
     @Override protected void layoutChildren(){canvas.setWidth(getWidth());canvas.setHeight(getHeight());paint();}
-    private void poly(String color,double... xy){
-        g.setFill(Color.web(color));g.beginPath();g.moveTo(xy[0],xy[1]);
+    private void poly(Color color,double... xy){
+        g.setFill(color);g.beginPath();g.moveTo(xy[0],xy[1]);
         for(int i=2;i<xy.length;i+=2)g.lineTo(xy[i],xy[i+1]);
         g.closePath();g.fill();
     }
     private void block(double x,double y,double a,double h,boolean lit,boolean hospital){
         double b=a*.48;
-        poly(lit?"#36506a":"#162030",x-a,y,x,y+b,x,y+b-h,x-a,y-h);
-        poly(lit?"#24354c":"#0e1926",x+a,y,x,y+b,x,y+b-h,x+a,y-h);
-        poly(lit?"#76899f":"#2d3a49",x-a,y-h,x,y-b-h,x+a,y-h,x,y+b-h);
+        poly(lit ? surface("#a3b5c6","#516479") : colors.dots(),x-a,y,x,y+b,x,y+b-h,x-a,y-h);
+        poly(lit ? surface("#889db2","#36495c") : colors.field(),x+a,y,x,y+b,x,y+b-h,x+a,y-h);
+        poly(lit ? surface("#d2dee9","#76899f") : colors.border(),x-a,y-h,x,y-b-h,x+a,y-h,x,y+b-h);
         for(int i=5;i<h-2;i+=6)for(int j=3;j<a-2;j+=5){
-            g.setFill(Color.web(lit&&((int)(i*j+x))%4!=0?"#ffd995":"#101e32"));
+            g.setFill(lit && ((int)(i*j+x))%4!=0 ? surface("#fff1cd","#e6c48b") : colors.field());
             for(int dir:new int[]{-1,1})g.fillRect(x+j*dir-1,y+b-j*.48-i,2.7,3);
         }
-        if(hospital){g.setFill(Color.web("#ff635e"));g.fillRect(x-6,y-h-1.5,12,3);g.fillRect(x-2,y-h-5,4,10);}
+        if(hospital){g.setFill(colors.fault());g.fillRect(x-6,y-h-1.5,12,3);g.fillRect(x-2,y-h-5,4,10);}
     }
     private void line(String color,double size,double x,double y,double ex,double ey){
-        g.setStroke(Color.web(color));g.setLineWidth(size);g.strokeLine(x,y,ex,ey);
+        g.setStroke(colors == Theme.DARK ? Color.web(color) : colors.muted());g.setLineWidth(size);g.strokeLine(x,y,ex,ey);
     }
     private void tower(double x,double y){
         for(int dir:new int[]{-1,1}){
@@ -66,17 +76,18 @@ final class CityView extends Region {
     void paint(){
         double w=getWidth(),h=getHeight();if(w<100||h<90)return;
         var r=c.display();var grid=c.grid();spots.clear();
-        g.setFill(Color.web("#091321"));g.fillRect(0,0,w,h);
+        g.setFill(colors.field());g.fillRect(0,0,w,h);
         g.save();g.translate(dx+w/2,dy+h/2);g.scale(zoom,zoom);g.translate(-w/2,-h/2);
         var random=new Random(2711);
         for(int j=-20;j<h+80;j+=34)for(int i=-30;i<w+100;i+=66){
             double x=i+(j/34%2)*33;
-            poly("#122434",x-31,j,x,j-15,x+31,j,x,j+15);
-            g.setGlobalAlpha(.42);block(x,j,random.nextInt(6,14),random.nextInt(5,32),random.nextBoolean(),false);g.setGlobalAlpha(1);
+            poly(surface("#e7edf3","#263340"),x-31,j,x,j-15,x+31,j,x,j+15);
+            g.setGlobalAlpha(.25);block(x,j,random.nextInt(6,14),random.nextInt(5,32),random.nextBoolean(),false);g.setGlobalAlpha(1);
         }
         int i=0;
         for(var n:grid.nodes().values()){
-            double x=30+n.x()*(w-60)/1100;
+            double margin = Math.min(30, w * .045);
+            double x=margin+n.x()*(w-2*margin)/1100;
             double y=58+Math.clamp(n.y()/580,0,1)*(h-103);
             if(n instanceof ConsumerArea)y+=(i++%2==0?-1:1)*Math.min(24,h*.06);
             spots.put(n.id(),new Point2D(x,y));
@@ -86,30 +97,33 @@ final class CityView extends Region {
             boolean on=r.allocation().load(l.id())>0;
             boolean proposal=r.plan().stream().anyMatch(p->p.lineIds().contains(l.id()));
             if(!on&&!proposal&&r.basedOn().open().contains(l.id()))continue;
-            String wire=proposal?"#3fb9ff":on?"#42efbe":"#f75e66";
-            g.setStroke(Color.web(wire,.14));g.setLineWidth(8);GridCanvas.curve(g,a,b);
-            g.setStroke(Color.web(wire));g.setLineWidth(1.6);GridCanvas.curve(g,a,b);
+            Color wire = proposal ? colors.selection() : on ? colors.supply() : colors.fault();
+            g.setStroke(wire);
+            if (proposal) g.setLineDashes(7, 5);
+            g.setLineWidth(proposal ? 3 : 2);
+            GridCanvas.curve(g,a,b);
+            g.setLineDashes();
             for(double k=.2;k<1;k+=.2){
-                var p=GridCanvas.along(a,b,k);g.setFill(Color.web(wire));g.fillOval(p.getX()-2,p.getY()-2,4,4);
+                var p=GridCanvas.along(a,b,k);g.setFill(wire);g.fillOval(p.getX()-2,p.getY()-2,4,4);
             }
         }
         for(var entry:spots.entrySet()){
             String id=entry.getKey();var n=grid.node(id);double x=entry.getValue().getX(),y=entry.getValue().getY();
             boolean on=r.allocation().reached().contains(id);boolean selected=id.equals(c.current().selected());
-            String edge=selected?"#31c6ff":on?"#44d8ae":"#ff6267";
+            Color edge = selected ? colors.selection() : on ? colors.supply() : colors.fault();
             g.save();g.translate(x,y);
-            double z=Math.clamp(w/740,.56,1.4);g.scale(z,z);
-            poly(edge,-31,0,0,-15,31,0,0,15);poly("#172636",-28,0,0,-13,28,0,0,13);
+            double z=Math.clamp(w/740,.32,1.4);g.scale(z,z);
+            poly(edge,-31,0,0,-15,31,0,0,15);poly(colors.node(),-28,0,0,-13,28,0,0,13);
             if(n instanceof PowerSource){block(-6,0,15,18,on,false);tower(8,3);}
             else if(n instanceof Transformer){block(-8,0,12,21,on,false);block(9,1,11,16,on,false);tower(0,-4);}
             else {
                 var a=(ConsumerArea)n;
                 block(-8,0,14,24+Math.abs(id.hashCode()%20),on,a.category()==ConsumerCategory.HOSPITAL);block(9,2,12,18,on,false);
             }
-            g.restore();double width=Math.min(w/13,60);
-            g.setFill(Color.web("#081322"));g.fillRoundRect(x-width/2,y+13,width,20,7,7);
-            g.setStroke(Color.web(edge));g.setLineWidth(1);g.strokeRoundRect(x-width/2,y+13,width,20,7,7);
-            g.setFill(Color.web(edge));g.setFont(Font.font("Consolas",FontWeight.BOLD,12));g.setTextAlign(TextAlignment.CENTER);g.fillText(id,x,y+27,width-3);
+            g.restore();double width=Math.min(w/14,60);
+            g.setFill(colors.node());g.fillRoundRect(x-width/2,y+13,width,20,7,7);
+            g.setStroke(edge);g.setLineWidth(1);g.strokeRoundRect(x-width/2,y+13,width,20,7,7);
+            g.setFill(edge);g.setFont(Font.font("Consolas",FontWeight.BOLD,12));g.setTextAlign(TextAlignment.CENTER);g.fillText(id,x,y+27,width-3);
         }
         g.restore();
     }

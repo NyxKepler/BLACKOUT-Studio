@@ -7,6 +7,8 @@ A JavaFX desktop simulator for exploring power outages and testing recovery deci
 
 **[Download for Windows x64](https://github.com/NyxKepler/BLACKOUT-Studio/releases/latest) · [User guide](docs/guide.md) · [Simulation model](docs/model.md) · [Build and test](docs/build.md) · [Release history](CHANGELOG.md)**
 
+The screenshots show the current `main` branch. The [v2.1.0 Windows release](https://github.com/NyxKepler/BLACKOUT-Studio/releases/tag/v2.1.0) uses the earlier interface.
+
 ![BLACKOUT Grid showing the T2 outage, four disconnected areas and three proposed switching actions](docs/images/recovery.png)
 
 ## Run your first outage
@@ -43,7 +45,7 @@ Reload G1, set demand to **×1.20**, then open **Compare**. Priority first resto
 | Reports | Replay session snapshots and export diagrams, data or a printable report. |
 | Presenter | Walk through a four-step demonstration with speaker controls and an audience window. |
 
-Hover over the left rail to identify each workspace. **Ctrl+K** finds a node or line. The [sample JSON](examples/AAU-grid.json) is a starting point for custom networks.
+Use the labeled left rail to switch workspaces. Studio starts in dark mode. The sun or moon in the top bar changes the theme across all open windows. **Ctrl+K** finds a node or line. The [sample JSON](examples/AAU-grid.json) is a starting point for custom networks.
 
 ## Run from source
 

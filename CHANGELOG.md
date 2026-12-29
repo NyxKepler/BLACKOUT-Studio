@@ -1,5 +1,11 @@
 # Release history
 
+## Unreleased
+
+- Adopted the simplified v2.0.1 header, labeled navigation, Home schematic and slate dark theme across all seven Studio workspaces.
+- Synchronized light and dark mode across the city view, charts, comparison previews, detached tools and audience display.
+- Added walkthrough checks for theme switching and compact window layouts.
+
 ## [2.1.0](https://github.com/NyxKepler/BLACKOUT-Studio/releases/tag/v2.1.0) · Studio
 
 The first Studio release integrates the full [BLACKOUT 2.0 feature branch](https://github.com/NyxKepler/BLACKOUT-Studio/commit/e395d11494cdc4b6f8309ea6a17062a6a2d8aa86) with the original main history. The version advances past the earlier simplified 2.0.1 release.

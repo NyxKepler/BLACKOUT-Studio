@@ -18,10 +18,16 @@ final class ResultsPane extends VBox {
     private int active;
     private final Deque<Kpis> trend=new ArrayDeque<>();
     private long last=-1;
+    private Theme colors = Theme.LIGHT;
+
+    void setNight(boolean night) {
+        colors = night ? Theme.DARK : Theme.LIGHT;
+        render();
+    }
     private Node graph(boolean resilience){
         var plot=new javafx.scene.canvas.Canvas(300,52);
         var g=plot.getGraphicsContext2D();
-        var color=javafx.scene.paint.Color.web(resilience?"#20ab84":"#e68740");
+        var color = resilience ? colors.supply() : colors.overload();
         g.setStroke(color);g.setFill(color.deriveColor(0,1,1,.16));g.setLineWidth(2);g.beginPath();
         double max=trend.stream().mapToInt(Kpis::unservedKw).max().orElse(0);int i=0;
         double y=0;
@@ -56,7 +62,7 @@ final class ResultsPane extends VBox {
         contents.setContent(rows);
         contents.setFitToWidth(true);
         contents.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
-        contents.setMinHeight(65);
+        contents.setMinHeight(50);
         VBox.setVgrow(contents, Priority.ALWAYS);
         getChildren().addAll(strip, contents);
         setMinHeight(116);

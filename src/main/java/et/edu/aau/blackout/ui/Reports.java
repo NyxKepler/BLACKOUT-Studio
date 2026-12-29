@@ -28,7 +28,7 @@ final class Reports extends BorderPane{
     private final TextArea text=new TextArea();
     Reports(Workspace w){
         this.w=w;
-        setPadding(new javafx.geometry.Insets(15));
+        setPadding(new javafx.geometry.Insets(20));
         clock.setCycleCount(-1);
         preview=new GridCanvas(w.c.grid(),id->{});
         text.setEditable(false);text.setStyle("-fx-font-family: Consolas;");
@@ -47,6 +47,8 @@ final class Reports extends BorderPane{
         var side=card(txt("Event history","heading"),grow(log),row(btn("⏮","first",()->go(0)),
                 btn("‹","prev",()->go(log.getSelectionModel().getSelectedIndex()-1)),play,btn("Next  ›","next",this::next)));
         side.setPrefWidth(330);setRight(side);
+        setMargin(side, new javafx.geometry.Insets(16, 0, 0, 16));
+        setMargin(getCenter(), new javafx.geometry.Insets(16, 0, 0, 0));
         sceneProperty().addListener((o,a,b)->{if(b==null)pause();});
         w.c.property().addListener((o,a,b)->{if(getScene()!=null)refresh();});
         load(w.c.frames());

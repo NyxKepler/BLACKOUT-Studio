@@ -11,7 +11,7 @@ import static et.edu.aau.blackout.ui.Kit.*;
 
 final class Comparison extends VBox {
     Comparison(Workspace w,boolean popout){
-        setSpacing(15);setPadding(new Insets(24));
+        setSpacing(16);setPadding(new Insets(24));
         var c=w.c;
         var g=c.grid();
         var base=c.current().result();
@@ -27,10 +27,11 @@ final class Comparison extends VBox {
         };
         task.setOnFailed(e->status.setText(task.getException().getMessage()));
         task.setOnSucceeded(e->{
-            var columns=row();
+            var columns = new HBox(16);
             int index=0;
             for(var o:task.getValue()){
                 var map=new GridCanvas(g,id->{});
+                map.getStyleClass().add("strategy-map");
                 map.setMinSize(180,130);map.setPrefSize(295,220);map.setMaxHeight(260);
                 map.configure(g,w.night,List.of());map.show(o.result(),null);
                 var apply=style(btn("Apply plan","choice"+index++,()->{
@@ -44,7 +45,7 @@ final class Comparison extends VBox {
                     row(txt("Ties closed","hint"),gap(),txt(""+o.ties().size(),"strong")),
                     row(txt("Peak transformer","hint"),gap(),txt(fmt("%.1f%%",o.peak()*100),"strong")),
                     wide(new ProgressBar(o.peak())),txt(String.join("  ",o.ties()),"detail"),wide(apply));
-                box.setPrefWidth(300);columns.getChildren().add(grow(box));
+                box.setPrefWidth(300);box.setMinWidth(245);columns.getChildren().add(grow(box));
             }
             status.setText("Balanced margin maximizes resilience minus 25 × peak utilization². Applied plans must respect every rating.");
             getChildren().add(columns);

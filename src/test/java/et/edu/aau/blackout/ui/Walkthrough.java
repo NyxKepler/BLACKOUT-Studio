@@ -52,7 +52,17 @@ public final class Walkthrough extends Application {
         stage.show();
         Platform.runLater(() -> {
             try {
+                check(dashboard.night && scene.lookup("#schematic") != null);
+                check(scene.lookup("#brandMark") != null);
+                for (String name : List.of("Home","Grid","Builder","Compare","Training","Reports","Presenter")) {
+                    check(scene.lookup("#nav" + name) != null);
+                }
                 capture(scene,"-home");
+                check(scene.lookup("#navPresenter").getBoundsInParent().getHeight() >= 50);
+                ((Button)scene.lookup("#theme")).fire();
+                check(!dashboard.night);
+                capture(scene,"-home-light");
+                dashboard.theme(true);
                 ((Button)scene.lookup("#continue")).fire();
                 scene.getRoot().applyCss();scene.getRoot().layout();
                 check(scene.lookup("#fail").isDisabled());
@@ -74,6 +84,9 @@ public final class Walkthrough extends Application {
                 check(c.current().result().plan().size() == 3);
                 check(scene.lookup("#hospital").isVisible());
                 capture(scene, "-g1");
+                dashboard.open("Home");
+                capture(scene, "-home-outage");
+                dashboard.open("Grid");
                 var file = Files.createTempFile("blackout-walkthrough", ".txt");
                 check(c.export(Optional.of(file)));
                 check(Files.readString(file).contains("Close TL3"));
@@ -137,8 +150,10 @@ public final class Walkthrough extends Application {
                 ((Slider)scene.lookup("#hour")).setValue(19);
                 check(c.display().basedOn().demandScale()==1.36);
                 ((CheckBox)scene.lookup("#cascade")).fire();
+                dashboard.theme(true);
                 dashboard.open("Training");capture(scene,"-training");
                 ((Button)scene.lookup("#mission0")).fire();check(c.mission()==Mission.FIRST);
+                capture(scene, "-mission");
                 c.switchTie("TL1");((Button)scene.lookup("#submit")).fire();check(c.completed().contains(Mission.FIRST));
                 c.load(Scenario.G1);c.scale(1.2);dashboard.open("Compare");
                 var released=new java.util.concurrent.atomic.AtomicBoolean();
@@ -148,8 +163,13 @@ public final class Walkthrough extends Application {
                 waitForPlan.setCycleCount(150);waitForPlan.setOnFinished(ev->Platform.exitNestedEventLoop(stage,false));
                 waitForPlan.play();check(Boolean.TRUE.equals(Platform.enterNestedEventLoop(stage)));waitForPlan.stop();
                 capture(scene,"-compare");
+                var choice = scene.lookup("#choice1");
+                dashboard.theme(false);
+                capture(scene,"-compare-light");
+                check(scene.lookup("#choice1") == choice);
+                dashboard.theme(true);
                 ((Button)scene.lookup("#choice1")).fire();check(c.display().affected().contains("H1"));
-                dashboard.theme(false);dashboard.open("Builder");var builder=dashboard.builder;
+                dashboard.open("Builder");var builder=dashboard.builder;
                 dashboard.applyCss();dashboard.layout();
                 builder.add("Transformer",new javafx.geometry.Point2D(540,155));
                 check(builder.draft.nodes().size()==19&&c.grid().nodes().size()==18);
@@ -184,7 +204,17 @@ public final class Walkthrough extends Application {
                 check(c.display().kpis().suppliedKw()==20300);
                 dashboard.windows.get("Audience").close();dashboard.presenter.audience(false);
                 dashboard.watch("History",6);dashboard.watch("Telemetry",0);dashboard.settings();
-                check(dashboard.windows.size()==4);c.load(Scenario.G0);
+                check(dashboard.windows.size()==4);
+                dashboard.open("Reports");
+                dashboard.theme(false);
+                capture(scene,"-reports-light");
+                for (var window : dashboard.windows.values())
+                    check(!window.getScene().getRoot().getStyleClass().contains("night"));
+                dashboard.theme(true);
+                for (var window : dashboard.windows.values())
+                    check(window.getScene().getRoot().getStyleClass().contains("night"));
+                capture(dashboard.windows.get("Audience").getScene(), "-audience");
+                c.load(Scenario.G0);
                 List.copyOf(dashboard.windows.values()).forEach(Stage::close);
                 check(dashboard.windows.isEmpty()&&dashboard.watchers.isEmpty());
                 dashboard.open("Grid");dashboard.applyCss();dashboard.layout();

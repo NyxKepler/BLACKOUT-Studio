@@ -26,7 +26,7 @@ final class Presenter extends BorderPane {
         this.w=w;setPadding(new Insets(16));
         city=new CityView(w.c);preview=new CityView(w.c);
         schematic=new GridCanvas(w.c.grid(),id->{});
-        projection=card(row(art(-1,30),txt("BLACKOUT","brand"),gap(),publicKpi),grow(viewport),
+        projection=card(row(new javafx.scene.image.ImageView(logo(28)),txt("BLACKOUT","brand"),gap(),publicKpi),grow(viewport),
                 txt("Educational grid resilience simulation","hint"));
         projection.setMouseTransparent(true);
         var view=new ComboBox<String>();view.getItems().addAll("City","Schematic","Split");view.setValue("City");
@@ -43,7 +43,10 @@ final class Presenter extends BorderPane {
         setTop(row(txt("Presenter Mode","title"),gap(),view,btn("Audience window","audience",()->audience(false)),
             style(btn("Full screen  ↗","fullscreen",()->audience(true)),"primary")));
         setCenter(card(txt("City preview","heading"),grow(preview),summary));
-        setRight(scroll(right));
+        var controls = scroll(right);
+        setRight(controls);
+        setMargin(controls, new Insets(16, 0, 0, 16));
+        setMargin(getCenter(), new Insets(16, 0, 0, 0));
         var bar=row(btn("▶ / Ⅱ   Timer","time",()->{
             if(time.getStatus()==Animation.Status.RUNNING)time.pause();else time.play();
         }),elapsed,btn("Reset clock","rewind",()->{seconds=-1;tick();}),gap(),
@@ -74,7 +77,8 @@ final class Presenter extends BorderPane {
         var r=w.c.display();var k=r.kpis();
         String s=k.affected()+" affected     ·     "+Units.formatMw(k.suppliedKw())+" supplied     ·     "+fmt("%.1f%%",k.resilience());
         publicKpi.setText(s);summary.setText(s);
-        preview.paint();city.paint();schematic.configure(w.c.grid(),w.night,java.util.List.of());schematic.show(r,null);
+        preview.setNight(w.night);city.setNight(w.night);
+        schematic.configure(w.c.grid(),w.night,java.util.List.of());schematic.show(r,null);
     }
     void audience(boolean full){
         var stage=w.pop("Audience",projection,1050,650);

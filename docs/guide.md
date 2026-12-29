@@ -2,6 +2,12 @@
 
 [Overview](../README.md) · [Model and scoring](model.md) · [Build instructions](build.md)
 
+## Navigate Studio
+
+Use the left rail to switch among the seven workspaces. On Home, the AAU Distribution Grid schematic shows the current network. After opening a grid file, use **Recent projects** to reopen it during the same session.
+
+Select the sun or moon in the header to switch between light and dark mode. Open windows follow the same theme, including the audience display. Switching themes preserves the simulation and any recovery preview.
+
 ## Start with the T2 outage
 
 Open **G1** from Home or choose **G1 · Transformer T2** in the scenario selector and click **Load**. At ×1.00 demand four areas lose supply. Click **Locate** to find hospital H1. Hover over an unserved consumer to trace its usual route toward the failure where available.
@@ -55,6 +61,8 @@ Builder works on a private draft. **Use live grid** copies the topology without 
 **Validate** checks basic structure and connections. Islands are possible. **Run** opens the draft with its initial switches at normal demand. **Save** and **Open** use grid JSON. Try the [sample network](../examples/AAU-grid.json).
 
 ## Replay, export and present
+
+Use **Export** on Grid for a quick export or open **Reports** from the left rail for playback and report options.
 
 - **Reports → Save log** writes the displayed recording to replay JSON. **Open log** loads one. Step, double-click a frame or play at two-second intervals. Playback changes the live simulation. Save your grid first. Reopening Reports returns to the session recording.
 - **PNG** captures the schematic at double resolution. **CSV** exports metrics, a single-failure ranking and events. **Export HTML** embeds the schematic, report and tables for offline viewing. Use browser printing for PDF. **Ctrl+E** on Grid exports text.
